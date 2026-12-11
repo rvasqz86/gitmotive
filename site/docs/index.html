@@ -61,6 +61,7 @@
 <ol>
 <li><a href="#cli-why">git motive / gitmotive why</a></li>
 <li><a href="#cli-log">gitmotive log</a></li>
+<li><a href="#cli-search">gitmotive search</a></li>
 <li><a href="#cli-stamp">gitmotive stamp</a></li>
 <li><a href="#cli-install">gitmotive install</a></li>
 <li><a href="#cli-capture">gitmotive capture</a></li>
@@ -112,6 +113,10 @@ sh install.sh</code></pre>
 <pre class="diff" tabindex="0" role="region" aria-label="Shell commands"><code>gitmotive log
 gitmotive log path/to/file.py</code></pre>
 <p>Each prompt is shown with its edit count, the commits its edits landed in and the files it touched.</p>
+<ol start="6"><li>Find where a past request still lives:</li></ol>
+<pre class="diff" tabindex="0" role="region" aria-label="Shell commands"><code>gitmotive search retry backoff
+gitmotive search retry --file path/to/file.py --all</code></pre>
+<p>Every term must appear, case-insensitively, in the prompt or the agent&#x27;s reasoning. Results go newest first (10 by default; <code>--limit N</code> or <code>--all</code>), and each lists the current <code>file:line</code> ranges whose top <code>why</code> match is that prompt, <code>(no lines survive)</code> when later work replaced them all, or <code>(file removed)</code>. It exits 1 with <code>no matches</code>.</p>
 </section>
 
 <section class="block prose">
@@ -144,6 +149,10 @@ omp    : &lt;run&gt; capture --agent claude --source omp</code></pre>
   git motive &lt;file&gt;:&lt;line&gt;        why does this line exist (also: gitmotive why
                                   &lt;file&gt;:&lt;line&gt;)
   gitmotive log [file]            prompts recorded, with files they touched
+  gitmotive search &lt;term&gt;... [--file PATH] [--limit N] [--all]
+                                  find prompts/reasoning by text; shows
+                                  file:line ranges that still carry them. Put --
+                                  before a term that starts with -
   gitmotive stamp                 tag uncommitted edit events with HEAD (run
                                   from post-commit)
   gitmotive install [--agent claude|cursor|copilot|omp|all] [--scope repo|user]
@@ -164,6 +173,9 @@ omp    : &lt;run&gt; capture --agent claude --source omp</code></pre>
 <h3 id="cli-log"><code>gitmotive log</code></h3>
 <pre class="diff" tabindex="0" role="region" aria-label="gitmotive log usage"><code>gitmotive log [file]</code></pre>
 <p>prompts recorded, with files they touched</p>
+<h3 id="cli-search"><code>gitmotive search</code></h3>
+<pre class="diff" tabindex="0" role="region" aria-label="gitmotive search usage"><code>gitmotive search &lt;term&gt;... [--file PATH] [--limit N] [--all]</code></pre>
+<p>find prompts/reasoning by text; shows file:line ranges that still carry them. Put -- before a term that starts with -</p>
 <h3 id="cli-stamp"><code>gitmotive stamp</code></h3>
 <pre class="diff" tabindex="0" role="region" aria-label="gitmotive stamp usage"><code>gitmotive stamp</code></pre>
 <p>tag uncommitted edit events with HEAD (run from post-commit)</p>

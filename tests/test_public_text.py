@@ -28,7 +28,7 @@ import audit_public as ap  # noqa: E402
 DENYLIST_SCOPE = ("README.md", "site", "launch", ".hq")
 COMMAND_SCOPE = ("README.md", "site", "launch")
 COMMAND_EXCLUDE = {"site/demo/data.json"}
-REAL_COMMANDS = {"why", "log", "stamp", "install", "capture", "help", "--version", "-V"}
+REAL_COMMANDS = {"why", "log", "search", "stamp", "install", "capture", "help", "--version", "-V"}
 
 # a fence runs to its closing line, or to the end of the document when unclosed (CommonMark)
 _FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n|\Z)(.*?)(?:^[ \t]*\1[ \t]*$|\Z)", re.M | re.S)

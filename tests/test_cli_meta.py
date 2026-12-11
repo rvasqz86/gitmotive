@@ -75,7 +75,7 @@ def test_bare_prints_help_exit_2():
 
 
 def test_usage_keys_and_doc():
-    assert list(cli.USAGE) == ["why", "log", "stamp", "install", "capture", "help"]
+    assert list(cli.USAGE) == ["why", "log", "search", "stamp", "install", "capture", "help"]
     for k, (usage, desc) in cli.USAGE.items():
         assert k in cli.__doc__, k
         assert usage in cli.__doc__, usage

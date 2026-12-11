@@ -17,6 +17,9 @@ USAGE: dict[str, tuple[str, str]] = {
             "why does this line exist (also: gitmotive why <file>:<line>)"),
     "log": ("gitmotive log [file]",
             "prompts recorded, with files they touched"),
+    "search": ("gitmotive search <term>... [--file PATH] [--limit N] [--all]",
+               "find prompts/reasoning by text; shows file:line ranges that still carry them. "
+               "Put -- before a term that starts with -"),
     "stamp": ("gitmotive stamp",
               "tag uncommitted edit events with HEAD (run from post-commit)"),
     "install": ("gitmotive install [--agent claude|cursor|copilot|omp|all] [--scope repo|user]",
@@ -138,17 +141,155 @@ def cmd_log(args: list[str]) -> int:
             continue
         commits = sorted({e.commit[:8] for e in edits if e.commit})
         print(f"{_fmt_ts(p.ts)}  {p.id}  session {p.session[:8]}  {len(edits)} edit(s)  {' '.join(commits)}")
-        ref = hq.parse(p.prompt)
-        if ref and ref.kind != "role":
-            ref = hq.resolve(root, ref)
-            tag = f"[hq {ref.kind}" + (f" r{ref.round}" if ref.round else "") + "]"
-            print(_wrap(f"{tag} {ref.task_title or ref.task or ''}".strip()))
-        elif ref:
-            print(_wrap(f"[hq role {ref.role}]"))
-        else:
-            print(_wrap(p.prompt[:300]))
+        print(_prompt_summary(root, p))
         for f in files:
             print(f"      {f}")
+    return 0
+
+
+def _prompt_summary(root: Path, p: store.Event) -> str:
+    """A prompt as `log` shows it: hq prompts by task title or role, others wrapped, first 300 chars."""
+    ref = hq.parse(p.prompt)
+    if ref and ref.kind != "role":
+        ref = hq.resolve(root, ref)
+        tag = f"[hq {ref.kind}" + (f" r{ref.round}" if ref.round else "") + "]"
+        return _wrap(f"{tag} {ref.task_title or ref.task or ''}".strip())
+    if ref:
+        return _wrap(f"[hq role {ref.role}]")
+    return _wrap(p.prompt[:300])
+
+
+def _ranges(lines: list[int]) -> str:
+    """[1, 2, 3, 7, 9, 10] -> '1-3, 7, 9-10'."""
+    out: list[str] = []
+    nums = sorted(set(lines))
+    i = 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        out.append(str(nums[i]) if i == j else f"{nums[i]}-{nums[j]}")
+        i = j + 1
+    return ", ".join(out)
+
+
+def _snippet(text: str, term: str, radius: int = 60) -> str:
+    """One line of `text` around the first case-insensitive hit of `term`, with … at cut ends."""
+    flat = " ".join(text.split())
+    i = flat.lower().find(term.lower())
+    if i < 0:
+        return ""
+    a, b = max(0, i - radius), min(len(flat), i + len(term) + radius)
+    return ("…" if a else "") + flat[a:b] + ("…" if b < len(flat) else "")
+
+
+def _search_args(args: list[str]) -> tuple[list[str], str | None, int | None] | str:
+    """Parse search args into (terms, file, limit); limit None means --all. A str is a usage error."""
+    terms: list[str] = []
+    file, limit, show_all = None, 10, False
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":   # end of options: every later arg is a term, even -C or --no-verify
+            terms.extend(t for t in args[i + 1:] if t.strip())
+            break
+        if a in ("--file", "--limit"):
+            if i + 1 >= len(args):
+                return f"{a} needs a value"
+            v = args[i + 1]
+            if a == "--file":
+                file = v
+            else:
+                try:
+                    limit = int(v)
+                except ValueError:
+                    return f"bad --limit: {v}"
+                if limit < 1:
+                    return f"bad --limit: {v}"
+            i += 2
+            continue
+        if a == "--all":
+            show_all = True
+        elif a.startswith("-") and len(a) > 1:
+            return f"unknown option {a}"
+        elif a.strip():
+            terms.append(a)
+        i += 1
+    if not terms:
+        return "give at least one search term"
+    return terms, file, None if show_all else limit
+
+
+def cmd_search(args: list[str]) -> int:
+    parsed = _search_args(args)
+    if isinstance(parsed, str):
+        print(parsed, file=sys.stderr)
+        print(f"usage: {USAGE['search'][0]}", file=sys.stderr)
+        return 2
+    terms, filt, limit = parsed
+    root = store.repo_root()
+    events = store.read_all(root)
+    resolve.stamp(root, events, persist=False)   # same stamps why/log see, store left untouched
+    if filt:
+        filt = os.path.relpath(os.path.abspath(filt), root)
+    needles = [t.lower() for t in terms]
+
+    edits_by_prompt: dict[str, list[store.Event]] = {}
+    for e in events:
+        if e.kind == "edit" and e.prompt_id:
+            edits_by_prompt.setdefault(e.prompt_id, []).append(e)
+
+    hits: list[tuple[store.Event, list[store.Event]]] = []
+    for p in events:
+        if p.kind != "prompt":
+            continue
+        edits = edits_by_prompt.get(p.id, [])
+        if filt and filt not in {e.file for e in edits}:
+            continue
+        hay = "\n".join([p.prompt or ""] + [e.reasoning or "" for e in edits]).lower()
+        if all(n in hay for n in needles):
+            hits.append((p, edits))
+    if not hits:
+        print("no matches")
+        return 1
+    hits.sort(key=lambda h: h[0].ts, reverse=True)
+    if limit is not None:
+        hits = hits[:limit]
+
+    owned_cache: dict[str, dict[str, list[int]]] = {}   # one blame per file per search
+    for p, edits in hits:
+        agent = p.agent or next((e.agent for e in edits if e.agent), None)
+        model = p.model or next((e.model for e in edits if e.model), None)
+        head = f"{_fmt_ts(p.ts)}  {p.id}"
+        if agent:
+            head += f"  via {agent}"
+        if model:
+            head += f"  model {model}"
+        print(f"{head}  {len(edits)} edit(s)")
+        summary = _prompt_summary(root, p)
+        print(summary)
+        # the hit must be visible: snippet the first term the displayed summary doesn't show
+        shown = " ".join(summary.split()).lower()
+        missed = next((t for t in terms if " ".join(t.split()).lower() not in shown), None)
+        if missed is not None:
+            snip = _snippet(p.prompt or "", missed)
+            if snip:
+                print(_wrap(f"prompt: {snip}"))
+            else:
+                snip = next((s for s in (_snippet(e.reasoning or "", missed) for e in edits) if s), "")
+                if snip:
+                    print(_wrap(f"reasoning: {snip}"))
+        if not edits:
+            print("      (no edits)")
+        for f in sorted({e.file for e in edits if e.file}):
+            if not (root / f).is_file():
+                print(f"      {f}  (file removed)")
+                continue
+            if f not in owned_cache:
+                owned_cache[f] = resolve.owned_lines(root, f, events)
+            lines = owned_cache[f].get(p.id)
+            print(f"      {f}:{_ranges(lines)}" if lines else f"      {f}  (no lines survive)")
+        print()
     return 0
 
 
@@ -335,7 +476,10 @@ def main(argv: list[str] | None = None) -> int:
     if cmd in ("--version", "-V"):
         print(f"gitmotive {__version__}")
         return 0
-    if cmd in USAGE and ("-h" in rest or "--help" in rest):   # gitmotive install --help: never run it
+    # only search treats -- as end of options (search -- -h searches for "-h");
+    # every other command still prints help for -h/--help anywhere, -- included
+    opts = rest[:rest.index("--")] if cmd == "search" and "--" in rest else rest
+    if cmd in USAGE and ("-h" in opts or "--help" in opts):   # gitmotive install --help: never run it
         return cmd_help([cmd])
     if cmd in ("help", "-h", "--help"):
         return cmd_help(rest)
@@ -347,6 +491,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_why(rest)
     if cmd == "log":
         return cmd_log(rest)
+    if cmd == "search":
+        return cmd_search(rest)
     if cmd == "stamp":
         return cmd_stamp(rest)
     if cmd == "install":
