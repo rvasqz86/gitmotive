@@ -34,3 +34,12 @@ gitmotive log path/to/file.py
 ```
 
 Each prompt is shown with its edit count, the commits its edits landed in and the files it touched.
+
+6. Find where a past request still lives:
+
+```sh
+gitmotive search retry backoff
+gitmotive search retry --file path/to/file.py --all
+```
+
+Every term must appear, case-insensitively, in the prompt or the agent's reasoning. Results go newest first (10 by default; `--limit N` or `--all`), and each lists the current `file:line` ranges whose top `why` match is that prompt, `(no lines survive)` when later work replaced them all, or `(file removed)`. It exits 1 with `no matches`.

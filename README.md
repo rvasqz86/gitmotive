@@ -14,6 +14,7 @@ gitmotive install --agent claude
 git commit -am "add retry with backoff"
 git motive path/to/file.py:42
 gitmotive log
+gitmotive search backoff
 ```
 
 ## Install
@@ -76,6 +77,19 @@ sh ~/src/gitmotive/install.sh
 
 5. List everything recorded, optionally for one file: `gitmotive log [file]`.
 
+6. Find where a past request still lives, by words from its prompt or reasoning:
+
+   ```
+   $ gitmotive search retry backoff
+   2026-10-29 06:18  p-3f9a2c  via claude  model claude-opus-5-5  3 edit(s)
+       add retry with exponential backoff to fetch()
+         src/fetch.py:40-46
+         src/http_errors.py:12-18, 31
+         tests/test_fetch.py  (no lines survive)
+   ```
+
+   All terms must match (case-insensitive), newest prompt first. `--file PATH` keeps prompts that touched that file, `--limit N` caps the list (default 10) and `--all` lists every match. Exits 1 with `no matches`.
+
 ### Machines where you don't own the repo: `--scope user`
 
 ```sh
@@ -106,6 +120,7 @@ When an orchestrator such as [hq](https://github.com/rvasqz86/herdr-config) driv
 |---|---|
 | `git motive <file>:<line>` | Why does this line exist (also `gitmotive why <file>:<line>`). `--all` lists older candidates |
 | `gitmotive log [file]` | Prompts recorded, with the files they touched and the commits they landed in |
+| `gitmotive search <term>... [--file PATH] [--limit N] [--all]` | Find prompts and reasoning by text, newest first, with the `file:line` ranges that still carry them |
 | `gitmotive stamp` | Tag uncommitted edit events with `HEAD` (the `post-commit` hook runs this) |
 | `gitmotive install [--agent claude\|cursor\|copilot\|omp\|all] [--scope repo\|user]` | Wire the hooks. `repo`: in this repo. `user`: under `~/`, nothing written to the repo |
 | `gitmotive capture [--agent A] [--event E] [--source S]` | Internal hook entrypoint; reads the payload on stdin |
@@ -133,6 +148,7 @@ When an orchestrator such as [hq](https://github.com/rvasqz86/herdr-config) driv
 - Events are local to the clone. Publishing intent to `git notes` so it travels with the repo is a possible next step.
 - Hand edits after the agent are not recorded; blame `-C` still leads back to the agent's intent for the original line.
 - The Claude Code transcript format is undocumented. If it changes, reasoning capture degrades; prompt linkage does not depend on it.
+- `search` runs one whole-file `git blame` per file, while `why` blames a single line. Git's `-C -C` copy detection can attribute a line differently in the two cases, so `search` can occasionally list a line that `why` attributes to another prompt (about 1% of lines in gitmotive's own history).
 - Line matching uses exact stripped text, so reformatting after the edit (black, prettier) loses the +50 signal. The commit signal still holds.
 
 ## Live demo and docs

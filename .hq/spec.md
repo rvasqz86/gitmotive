@@ -588,3 +588,23 @@ Site URLs: `/`, `/demo/`, `/demo/#<path>:<line>`, `/docs/`, `/install.sh`, `/DEM
 - The private IP quoted in `.hq/spec-review.md` was reworded before the Gate 1 commit, so no `.audit-allow` entry is needed for it.
 - Task 13 (export demo): include the `path` check (medium) in both the per-record gate and the whole-output rescan.
 - Task 18 (deploy config): add `gitmotive/**` to the workflow `paths` so a CLI change regenerates the docs.
+
+## Amendment: `gitmotive search` (task 30, human request 2026-12-11)
+
+`gitmotive search <term>... [--file PATH] [--limit N] [--all]` finds recorded intent by text.
+- **Haystack:** each prompt's text plus the reasoning of its edits. Matching is case-insensitive substring; with several terms, all must match (AND), anywhere in that prompt's haystack.
+- **Order and limit:** results go newest prompt first. `--limit` defaults to 10. `--file` keeps only prompts whose edits touched that path.
+- **Each result shows:**
+  - a header line: date, prompt id, agent/model if known, and the number of edits
+  - the prompt, wrapped and truncated like `log`
+  - one short snippet around the first hit, if the hit was in reasoning rather than in the prompt
+  - **where it lives now:** for each file the prompt touched, the current line ranges whose top `why` match is one of this prompt's edits, written as `file:12-18, 40`
+- **Consistency rule:** `git motive file:N` on any listed line names this same prompt, except where git's `-C -C` copy detection attributes a line differently for a whole-file blame than for a one-line blame. Measured at about 1% of lines in this repo. That exception is documented under README "Known gaps". (Manager decision, task 30, option B.)
+- **Lines that moved on:** a file with no surviving lines shows `(no lines survive)`. A file missing from the working tree shows `(file removed)`.
+- **Cost:** at most one `git blame` per file per search, never one per line.
+- **Edge cases:**
+  - Prompts with no edits still match, and show `(no edits)`.
+  - Edits with no prompt are not searched.
+  - `--all` lists every match and ignores `--limit`.
+- **Exit codes:** 0 with matches, 1 with none (prints `no matches`), 2 on a usage error.
+- **Constraints:** local only, read-only on the store (no `persist` stamping beyond what `log` already does), stdlib only.

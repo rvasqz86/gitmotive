@@ -74,3 +74,11 @@ Task 28 review PASS; committed on main. phase=done.
 ## 2026-11-13 — post-merge change: task 29
 Human chose Cloudflare Web Analytics (option 2). Spec OQ4 resolved; CSP to allow the beacon origins. main pushed by the human request (4696c57) on 2026-11-11.
 Task 29 review PASS; committed on main. phase=done.
+
+## 2026-12-11 — new feature: gitmotive search (task 30)
+Human asked for search. Branch feat/search. Spec amended (search section). Task 30 written.
+- [task 30] r1 BLOCKED spec issue (command registries in 2 tests). Manager allowed those 2 edits. -> r1 retry.
+- [task 30] r1 spec issue 2 (whole-file vs per-line blame, ~1% disagree). Manager chose option B, spec reworded. -> continue.
+- [task 30] r1 review FIX: invisible hit past summary (major); -- separator (minor, take). -> r2.
+- [task 30] r2 review FIX: -- split leaked into main for all commands (install -- --help installs). -> r3 (last).
+- [task 30] r3 review PASS. Committed on feat/search. phase=gate2.

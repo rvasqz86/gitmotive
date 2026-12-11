@@ -80,21 +80,21 @@ class Match:
     why: str
 
 
-def find(root: Path, file: str, line: int, events: Optional[list[store.Event]] = None) -> tuple[Optional[BlameInfo], str | None, list[Match]]:
-    events = events if events is not None else store.read_all(root)
-    by_id = {e.id: e for e in events}
-    bl = blame_line(root, file, line)
-    text = line_text(root, file, line)
-    uncommitted = bl is not None and bl.commit.startswith("0" * 40)
-
-    candidates: list[Match] = []
+def _files_for(file: str, bl: Optional[BlameInfo]) -> set[str]:
     files = {file}
     if bl:
         files.add(bl.orig_file)
+    return files
 
-    for e in events:
-        if e.kind != "edit" or e.file not in files:
-            continue
+
+def _rank(edits, by_id: dict[str, store.Event], bl: Optional[BlameInfo], text: Optional[str]) -> list[Match]:
+    """Score candidate edits for one line (the single scoring rule shared by find and owned_lines).
+
+    `edits` are the edit events on the line's file (and blame's original file), in store order.
+    """
+    uncommitted = bl is not None and bl.commit.startswith("0" * 40)
+    candidates: list[Match] = []
+    for e in edits:
         score, reasons = 0, []
         if bl and not uncommitted and e.commit == bl.commit:
             score += 100
@@ -108,9 +108,93 @@ def find(root: Path, file: str, line: int, events: Optional[list[store.Event]] =
         if score == 0:
             continue
         candidates.append(Match(edit=e, prompt=by_id.get(e.prompt_id or ""), score=score, why=", ".join(reasons)))
-
     candidates.sort(key=lambda m: (m.score, m.edit.ts), reverse=True)
-    return bl, text, candidates
+    return candidates
+
+
+def find(root: Path, file: str, line: int, events: Optional[list[store.Event]] = None) -> tuple[Optional[BlameInfo], str | None, list[Match]]:
+    events = events if events is not None else store.read_all(root)
+    by_id = {e.id: e for e in events}
+    bl = blame_line(root, file, line)
+    text = line_text(root, file, line)
+    files = _files_for(file, bl)
+    edits = [e for e in events if e.kind == "edit" and e.file in files]
+    return bl, text, _rank(edits, by_id, bl, text)
+
+
+def blame_file(root: Path, file: str) -> Optional[list[BlameInfo]]:
+    """One `git blame -p -w -C -C` over the whole file: one BlameInfo per line (index 0 = line 1).
+
+    Same flags as blame_line, so each entry matches what blame_line(root, file, n) returns.
+    None when blame fails (untracked or missing file, not a repo).
+    """
+    try:
+        out = subprocess.run(
+            ["git", "blame", "-p", "-w", "-C", "-C", "--", file],
+            cwd=root, capture_output=True, text=True, check=True,
+        ).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+    # Porcelain: each line is a header `<sha> <orig> <final> [<n>]`, the commit's metadata the first
+    # time it appears (filename also when the commit touched several paths), then `\t<content>`.
+    commit_meta: dict[str, dict[str, str]] = {}
+    result: list[BlameInfo] = []
+    head: Optional[list[str]] = None
+    meta: dict[str, str] = {}
+    for l in out.splitlines():
+        if head is None:
+            head = l.split()
+            meta = {}
+            continue
+        if l.startswith("\t"):
+            commit, orig_line = head[0], int(head[1])
+            m = commit_meta.setdefault(commit, {})
+            m.update(meta)
+            result.append(BlameInfo(
+                commit=commit,
+                orig_file=meta.get("filename", m.get("filename", file)),
+                orig_line=orig_line,
+                author=m.get("author", ""),
+                author_time=int(m.get("author-time", "0") or 0),
+                summary=m.get("summary", ""),
+            ))
+            head = None
+            continue
+        k, _, v = l.partition(" ")
+        meta[k] = v
+    return result
+
+
+def file_lines(root: Path, file: str) -> Optional[list[str]]:
+    """The working-tree text of `file`, read the same way as line_text."""
+    try:
+        with (root / file).open(encoding="utf-8", errors="replace") as f:
+            return [l.rstrip("\n") for l in f]
+    except OSError:
+        return None
+
+
+def owned_lines(root: Path, file: str, events: list[store.Event]) -> dict[str, list[int]]:
+    """Map prompt_id -> current line numbers of `file` whose top `find` match is one of its edits.
+
+    One blame call and one read for the whole file; scoring is find's (_rank), so for every line
+    listed under P, find(root, file, n, events)[2][0].edit.prompt_id == P. Lines whose top edit has
+    no prompt_id are left out.
+    """
+    by_id = {e.id: e for e in events}
+    blames = blame_file(root, file)
+    texts = file_lines(root, file) or []
+    edits_cache: dict[frozenset, list[store.Event]] = {}
+    owned: dict[str, list[int]] = {}
+    for n, text in enumerate(texts, 1):
+        bl = blames[n - 1] if blames is not None and n <= len(blames) else None
+        files = frozenset(_files_for(file, bl))
+        if files not in edits_cache:
+            edits_cache[files] = [e for e in events if e.kind == "edit" and e.file in files]
+        matches = _rank(edits_cache[files], by_id, bl, text)
+        if matches and matches[0].edit.prompt_id:
+            owned.setdefault(matches[0].edit.prompt_id, []).append(n)
+    return owned
 
 
 def siblings(events: list[store.Event], prompt_id: Optional[str]) -> list[str]:
