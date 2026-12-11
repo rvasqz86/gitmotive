@@ -82,3 +82,4 @@ Human asked for search. Branch feat/search. Spec amended (search section). Task 
 - [task 30] r1 review FIX: invisible hit past summary (major); -- separator (minor, take). -> r2.
 - [task 30] r2 review FIX: -- split leaked into main for all commands (install -- --help installs). -> r3 (last).
 - [task 30] r3 review PASS. Committed on feat/search. phase=gate2.
+- 2026-12-11 Gate 2: human chose merge and push. Merged feat/search into main --no-ff, suite passes, pushed. phase=done.

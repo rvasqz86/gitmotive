@@ -1,5 +1,5 @@
-phase=gate2
-branch=feat/search
+phase=done
+branch=main
 spec_round=2
 task=30
 round=3
